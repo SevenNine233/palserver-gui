@@ -88,7 +88,7 @@ Node 版另外讀 `DB_PATH`(SQLite 檔路徑)與 `RESTORE_URL`(DB 檔不存在�
 同一個服務也負責發/驗贊助者識別碼(一機一碼)。端點:
 
 - `POST /api/license/activate {code, machineId}` — agent 用,驗證 + 首次綁機器(公開)
-- `POST /api/license/issue {count?, trialDays?, expiresAt?, sponsor?, features?}` — 發碼(需 `X-Admin-Token`);`count` 可一次多張,`trialDays` = 啟用後 N 天(試用碼,兌換當下才起算到期)
+- `POST /api/license/issue {count?, trialDays?, expiresAt?, sponsor?, features?, source?, code?, email?}` — 發碼(需 `X-Admin-Token`);`count` 可一次多張,`trialDays` = 啟用後 N 天(試用碼,兌換當下才起算到期);`code` = 指定碼字串(補回誤刪、使用者信裡已有的碼,只發這一張,已存在回 409),`email` = BMC 會員 email(續訂靠它找回同一張碼)
 - `POST /api/license/list {filter?, limit?}` — 列出識別碼(需 `X-Admin-Token`)
 - `POST /api/license/reset {code}` — 解除綁定讓贊助者換機(需 `X-Admin-Token`)
 - `POST /api/license/delete {code}` — 撤銷(刪除)一張碼(需 `X-Admin-Token`)

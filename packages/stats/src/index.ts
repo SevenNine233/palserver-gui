@@ -362,12 +362,21 @@ async function handleLicenseIssue(req: Request, env: Env): Promise<Response> {
     trialDays?: unknown;
     count?: unknown;
     source?: unknown;
+    code?: unknown;
+    email?: unknown;
   };
   try {
     body = (await req.json()) as typeof body;
   } catch {
     body = {};
   }
+  // 指定碼:補回被誤刪、使用者信裡已經有的那張碼。格式不對就拒絕,撞到既有碼也不換成隨機碼。
+  const fixedCode = typeof body.code === "string" ? body.code.trim().toUpperCase() : null;
+  if (fixedCode !== null && !/^PAL-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/.test(fixedCode)) {
+    return json({ error: "invalid code" }, 400);
+  }
+  // BMC 會員的 email:續訂靠它找回同一張碼(跟 pickEmail 一樣存小寫)。
+  const email = typeof body.email === "string" && /.+@.+\..+/.test(body.email) ? body.email.trim().toLowerCase().slice(0, 200) : null;
   const tier = typeof body.tier === "string" ? body.tier.slice(0, 32) : "sponsor";
   const features = Array.isArray(body.features)
     ? body.features.filter((f): f is string => typeof f === "string").slice(0, 32)
@@ -380,20 +389,20 @@ async function handleLicenseIssue(req: Request, env: Env): Promise<Response> {
       ? Math.min(Math.floor(body.trialDays), 3650)
       : null;
   const expiresAt = !trialDays && typeof body.expiresAt === "string" ? body.expiresAt.slice(0, 32) : null;
-  const count = Math.min(Math.max(Math.floor(Number(body.count) || 1), 1), 500);
+  const count = fixedCode ? 1 : Math.min(Math.max(Math.floor(Number(body.count) || 1), 1), 500);
   const now = new Date().toISOString();
 
   const codes: string[] = [];
   for (let n = 0; n < count; n++) {
     let ok = false;
-    for (let i = 0; i < 6 && !ok; i++) {
-      const code = generateCode();
+    for (let i = 0; i < (fixedCode ? 1 : 6) && !ok; i++) {
+      const code = fixedCode ?? generateCode();
       try {
         await env.DB.prepare(
-          `INSERT INTO licenses (code, tier, features, sponsor, created_at, expires_at, trial_days, source)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+          `INSERT INTO licenses (code, tier, features, sponsor, created_at, expires_at, trial_days, source, email)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
         )
-          .bind(code, tier, JSON.stringify(features), sponsor, now, expiresAt, trialDays, source)
+          .bind(code, tier, JSON.stringify(features), sponsor, now, expiresAt, trialDays, source, email)
           .run();
         codes.push(code);
         ok = true;
@@ -401,6 +410,7 @@ async function handleLicenseIssue(req: Request, env: Env): Promise<Response> {
         /* 撞主鍵,換一個 */
       }
     }
+    if (!ok && fixedCode) return json({ error: "code or email already exists" }, 409);
     if (!ok) return json({ error: "could not allocate code", codes }, 500);
   }
   // code(單數)保留給既有 CLI(manage.mjs)相容。
